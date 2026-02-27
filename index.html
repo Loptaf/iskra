@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Искра v0.72 | Mobile & Desktop</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .modal { position: fixed; inset: 0; background: rgba(0,0,0,0.8); display: none; align-items: center; justify-content: center; z-index: 1000; }
+        .bubble { padding: 10px 14px; border-radius: 18px; margin: 2px 0; max-width: 85%; font-size: 14px; line-height: 1.4; }
+        .my-msg { background: #fdba74; border-bottom-right-radius: 4px; color: #431407; align-self: flex-end; }
+        .other-msg { background: #ffffff; border-bottom-left-radius: 4px; border: 1px solid #e5e7eb; align-self: flex-start; }
+        .unread-badge { background: #ef4444; color: white; border-radius: 999px; min-width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 800; border: 2px solid white; position: absolute; top: -5px; right: -5px; }
+        #box::-webkit-scrollbar { width: 4px; }
+        #box::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+        .chat-item.active { background-color: #fff7ed; border-left: 4px solid #f97316; }
+        
+        /* Адаптивность */
+        @media (max-width: 768px) {
+            #sidebar { position: fixed; width: 100%; height: 100%; z-index: 50; transition: 0.3s ease-in-out; }
+            #sidebar.closed { transform: translateX(-100%); }
+            .back-btn { display: flex !important; }
+        }
+    </style>
+</head>
+<body class="bg-slate-100 h-screen flex overflow-hidden font-sans">
+
+    <aside id="sidebar" class="w-80 bg-white border-r flex flex-col shadow-xl">
+        <div class="p-4 border-b flex items-center justify-between">
+            <div class="flex items-center gap-2">
+                <div class="w-8 h-8 bg-orange-500 rounded-lg flex items-center justify-center text-white font-black italic">И</div>
+                <h1 class="text-xl font-black text-slate-800 uppercase tracking-tighter">ИСКРА</h1>
+            </div>
+            <button onclick="localStorage.clear(); location.reload()" class="text-slate-400 hover:text-red-500 text-xl">🚪</button>
+        </div>
+        
+        <div class="p-3">
+            <input id="srch" oninput="doSearch()" placeholder="Поиск..." class="w-full p-3 bg-slate-100 rounded-2xl outline-none text-sm">
+        </div>
+        
+        <div id="searchRes" class="px-3 space-y-2 mb-2 max-h-40 overflow-y-auto"></div>
+        <div id="chatList" class="flex-1 overflow-y-auto border-t"></div>
+
+        <div class="p-4 border-t bg-slate-50 flex items-center gap-3">
+            <img id="myAv" onclick="$('#mProf').style.display='flex'" class="w-12 h-12 rounded-full cursor-pointer border-2 border-white shadow-md">
+            <div class="flex-1 truncate">
+                <div id="myNameDisplay" class="font-bold text-sm truncate"></div>
+                <div class="text-[10px] text-slate-500">@<span id="myUserDisplay"></span></div>
+            </div>
+            <button onclick="newChat()" class="bg-slate-800 text-white w-9 h-9 rounded-full font-bold shadow-lg">+</button>
+        </div>
+    </aside>
+
+    <main class="flex-1 flex flex-col bg-[#f0f2f5] relative w-full">
+        <header id="h" class="h-16 border-b px-4 flex items-center hidden bg-white/90 backdrop-blur-md z-10">
+            <button class="back-btn hidden mr-3 text-2xl" onclick="$('#sidebar').classList.remove('closed')">⬅️</button>
+            <img id="hAv" class="w-10 h-10 rounded-full mr-3 border shadow-sm">
+            <div class="flex-1 truncate">
+                <div id="hName" class="font-bold text-slate-800 text-sm truncate"></div>
+                <div id="hStatus" class="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Online</div>
+            </div>
+        </header>
+
+        <div id="box" class="flex-1 p-4 overflow-y-auto flex flex-col space-y-3">
+            <div class="m-auto text-center opacity-20">
+                <div class="text-6xl mb-4">💬</div>
+                <p class="font-bold italic">Выберите чат</p>
+            </div>
+        </div>
+
+        <div id="inputArea" class="p-3 bg-white border-t hidden">
+            <div class="flex gap-2 max-w-5xl mx-auto items-center">
+                <input type="file" id="fInp" class="hidden" accept="image/*" onchange="sendMsg()">
+                <button onclick="$('#fInp').click()" class="text-2xl px-2 opacity-50 hover:opacity-100">📎</button>
+                <input id="m" class="flex-1 p-3 bg-slate-100 rounded-2xl outline-none text-sm" placeholder="Сообщение..." onkeypress="if(event.key=='Enter')sendMsg()">
+                <button onclick="sendMsg()" class="bg-orange-500 text-white px-5 py-3 rounded-2xl font-bold shadow-md active:scale-95 transition-all text-xs">OK</button>
+            </div>
+            <div id="readOnlyArea" class="hidden text-center text-[10px] font-bold text-slate-400 uppercase p-2">Только владелец может писать</div>
+        </div>
+    </main>
+
+    <div id="mProf" class="modal" onclick="if(event.target==this)this.style.display='none'">
+        <div class="bg-white p-6 rounded-[30px] w-[90%] max-w-[350px] text-center shadow-2xl">
+            <h2 class="text-xl font-black mb-4 uppercase">Профиль</h2>
+            <div class="mb-4 relative inline-block">
+                <img id="pPreview" src="" class="w-20 h-20 rounded-full mx-auto border-4 border-slate-100 object-cover shadow-md">
+                <input type="file" id="pInp" class="hidden" onchange="previewImage(this)">
+                <button onclick="$('#pInp').click()" class="absolute bottom-0 right-0 bg-orange-500 text-white w-7 h-7 rounded-full text-[10px]">📸</button>
+            </div>
+            <input id="pName" class="w-full p-3 bg-slate-100 rounded-xl mb-2 text-sm font-bold outline-none" placeholder="Имя">
+            <textarea id="pBio" class="w-full p-3 bg-slate-100 rounded-xl mb-4 text-sm outline-none h-20 resize-none" placeholder="О себе..."></textarea>
+            <button onclick="saveProfile()" class="w-full bg-slate-800 text-white py-3 rounded-xl font-black shadow-lg">СОХРАНИТЬ</button>
+        </div>
+    </div>
+
+    <div id="mAuth" class="modal">
+        <div class="bg-white p-8 rounded-[30px] w-[90%] max-w-[350px] text-center shadow-2xl">
+            <h1 class="text-3xl font-black text-orange-500 mb-6 italic uppercase tracking-tighter">ИСКРА</h1>
+            <input id="au" placeholder="Логин" class="w-full p-3 bg-slate-100 mb-2 rounded-xl outline-none font-bold">
+            <input id="ap" type="password" placeholder="Пароль" class="w-full p-3 bg-slate-100 mb-6 rounded-xl outline-none font-bold">
+            <button onclick="login()" class="w-full bg-orange-500 text-white py-3 rounded-xl font-black shadow-lg">ВОЙТИ</button>
+        </div>
+    </div>
+
+    <script>
+        const $ = s => document.querySelector(s);
+        let me = null, cur = null;
+        const DEF_U = 'https://cdn-icons-png.flaticon.com/512/149/149071.png';
+        const DEF_C = '/storage/avatars/avatar.png';
+
+        function login() {
+            const fd = new FormData(); fd.append('username', $('#au').value); fd.append('password', $('#ap').value);
+            fetch('/api/auth', {method:'POST', body:fd}).then(r=>r.json()).then(d => { localStorage.setItem('u', JSON.stringify(d)); location.reload(); });
+        }
+
+        function previewImage(i) { if (i.files && i.files[0]) { const r = new FileReader(); r.onload = e => { $('#pPreview').src = e.target.result; }; r.readAsDataURL(i.files[0]); } }
+
+        async function saveProfile() {
+            const fd = new FormData(); fd.append('username', me.username); fd.append('display_name', $('#pName').value || me.username);
+            fd.append('bio', $('#pBio').value || ''); if($('#pInp').files[0]) fd.append('file', $('#pInp').files[0]);
+            const r = await fetch('/api/update_profile', {method:'POST', body:fd}).then(r=>r.json());
+            localStorage.setItem('u', JSON.stringify(r)); location.reload();
+        }
+
+        async function doSearch() {
+            const q = $('#srch').value; if(!q) return $('#searchRes').innerHTML = '';
+            const d = await fetch(`/api/search?q=${q}&username=${me.username}`).then(r=>r.json());
+            $('#searchRes').innerHTML = d.map(i => `
+                <div class="flex items-center justify-between p-2 bg-white border rounded-xl shadow-sm">
+                    <div class="flex items-center gap-2 truncate text-xs">
+                        <img src="${i.av || (i.type=='u'?DEF_U:DEF_C)}" class="w-6 h-6 rounded-full border">
+                        <span class="font-bold truncate">${i.name}</span>
+                    </div>
+                    ${i.type=='u' ? `<button onclick="select('u','${i.id}','${i.name}','${i.av}')" class="bg-slate-800 text-white px-2 py-1 rounded-lg text-[8px] font-bold">ЧАТ</button>` : 
+                    (i.sub ? '<span class="text-green-500 text-[8px] font-bold">✓</span>' : `<button onclick="sub(${i.id})" class="bg-orange-500 text-white px-2 py-1 rounded-lg text-[8px] font-bold">ВСТУПИТЬ</button>`)}
+                </div>`).join('');
+        }
+
+        async function sub(eid) { const fd = new FormData(); fd.append('username', me.username); fd.append('eid', eid); await fetch('/api/subscribe', {method:'POST', body:fd}); $('#srch').value = ''; doSearch(); loadChats(); }
+
+        async function loadChats() {
+            if(!me) return;
+            const res = await fetch('/api/my_chats?username='+me.username);
+            const d = await res.json();
+            $('#chatList').innerHTML = d.map(c => `
+                <div onclick="select('${c.type}','${c.id}','${c.name}','${c.avatar}','${c.owner}')" class="chat-item p-3 flex items-center gap-3 cursor-pointer border-b ${cur?.id==String(c.id)?'active':''}">
+                    <div class="relative min-w-[40px]">
+                        <img src="${c.avatar || (c.type=='u'?DEF_U:DEF_C)}" class="w-10 h-10 rounded-full border shadow-sm">
+                        ${c.unread > 0 ? `<div class="unread-badge animate-pulse">${c.unread}</div>` : ''}
+                    </div>
+                    <div class="flex-1 truncate">
+                        <div class="text-sm font-black text-slate-800 truncate">${c.name}</div>
+                        <div class="text-[10px] text-slate-400 truncate">${c.owner === me.username ? 'Ваш канал' : (c.type=='u' ? 'Личный чат' : 'Подписка')}</div>
+                    </div>
+                </div>`).join('');
+        }
+
+        function select(t, id, n, av, owner) {
+            if (window.innerWidth < 768) $('#sidebar').classList.add('closed');
+            cur = {t, id: String(id), n, av, owner};
+            sessionStorage.setItem('lastChat', JSON.stringify(cur));
+            $('#h').classList.remove('hidden'); $('#inputArea').classList.remove('hidden');
+            
+            if (t !== 'u' && owner && owner !== me.username) {
+                $('#inputArea').classList.add('hidden'); $('#readOnlyArea').classList.remove('hidden');
+            } else {
+                $('#inputArea').classList.remove('hidden'); $('#readOnlyArea').classList.add('hidden');
+            }
+
+            $('#hName').innerText = n; $('#hAv').src = av || (t=='u'?DEF_U:DEF_C); 
+            sync(true);
+        }
+
+        async function sync(f=false) {
+            if(!cur || !me) return;
+            const url = cur.t === 'u' ? `/api/messages?me=${me.username}&other=${cur.id}` : `/api/messages?me=${me.username}&eid=${cur.id}`;
+            const res = await fetch(url); const d = await res.json();
+            const html = d.map(m => `
+                <div class="flex items-end gap-2 ${m.sender==me.username?'flex-row-reverse':''}">
+                    <img src="${m.av || DEF_U}" class="w-6 h-6 rounded-full mb-1">
+                    <div class="bubble ${m.sender==me.username?'my-msg':'other-msg'}">
+                        ${m.file ? `<img src="${m.file}" class="max-w-full rounded-lg mb-1" onclick="window.open(this.src)">` : ''}
+                        <div>${m.text || ''}</div>
+                    </div>
+                </div>`).join('');
+            if($('#box').innerHTML !== html) { $('#box').innerHTML = html; if(f) $('#box').scrollTop = $('#box').scrollHeight; }
+        }
+
+        async function sendMsg() {
+            const txt = $('#m').value.trim(); const file = $('#fInp').files[0];
+            if(!txt && !file) return;
+            const fd = new FormData(); fd.append('sender', me.username);
+            if(txt) fd.append('text', txt); if(file) fd.append('file', file);
+            if(cur.t == 'u') fd.append('rid', cur.id); else fd.append('eid', cur.id);
+            $('#m').value = ''; $('#fInp').value = ''; 
+            await fetch('/api/send', {method:'POST', body:fd});
+            sync(true); loadChats();
+        }
+
+        function newChat() {
+            const n = prompt("Название канала:"); if(!n) return;
+            const fd = new FormData(); fd.append('t','channel'); fd.append('n',n); fd.append('o',me.username);
+            fetch('/api/create', {method:'POST', body:fd}).then(() => loadChats());
+        }
+
+        const s = localStorage.getItem('u');
+        if(!s) $('#mAuth').style.display = 'flex';
+        else { 
+            me = JSON.parse(s); $('#myNameDisplay').innerText = me.display_name; $('#myUserDisplay').innerText = me.username; $('#myAv').src = me.avatar || DEF_U;
+            $('#pName').value = me.display_name; $('#pPreview').src = me.avatar || DEF_U;
+            const last = sessionStorage.getItem('lastChat');
+            if(last) { const c = JSON.parse(last); select(c.t, c.id, c.n, c.av, c.owner); }
+            loadChats(); setInterval(() => sync(false), 2000); setInterval(() => loadChats(), 5000);
+        }
+    </script>
+</body>
+</html>
